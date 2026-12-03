@@ -46,8 +46,8 @@ import (
 	"strings"
 	"time"
 
-	"	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool""
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/strelov1/freehire/internal/job/jobreality"
 	"github.com/strelov1/freehire/internal/platform/db"
