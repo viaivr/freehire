@@ -87,7 +87,7 @@ jobs:
       - name: Start ONLY the db service
         run: |
           docker compose up -d db
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if docker compose exec -T db pg_isready -U hire -d hire; then exit 0; fi
             sleep 3
           done
@@ -126,7 +126,7 @@ jobs:
             go run ./cmd/seed-from-inventory -in "$csv" -out seeds
           done
           # Hard assertion: the excluded aggregator never enters the catalog.
-          if ls seeds/ | grep -qi whatjobs; then
+          if find seeds -maxdepth 1 -iname '*whatjobs*' -print -quit | grep -q .; then
             echo "::error::whatjobs seed file present - refusing to seed (pack file 09, Fix 2)"
             exit 1
           fi
@@ -214,9 +214,9 @@ jobs:
       - name: Export snapshot (B2)
         id: export
         run: |
-          prev=""
-          if [ -f previous-manifest.json ]; then prev="--prev-manifest previous-manifest.json"; fi
-          go run ./cmd/export-snapshot -out snapshot $prev
+          prev=()
+          if [ -f previous-manifest.json ]; then prev=(--prev-manifest previous-manifest.json); fi
+          go run ./cmd/export-snapshot -out snapshot "${prev[@]}"
           cat snapshot/manifest.json
 
       - name: Health gate (B9, inline guards)
