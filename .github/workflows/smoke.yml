@@ -14,15 +14,16 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout (PINNED commit - the audited state, not fork HEAD)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: 05d018f75428b335ef805fe5d8a98fb81b078fc4
+          persist-credentials: false # no push step in this workflow (zizmor artipacked)
 
       - name: Show pin
         run: git rev-parse HEAD && git log -1 --format='%ci %s'
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
           cache: true
@@ -95,7 +96,7 @@ jobs:
 
       - name: Upload logs artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: smoke-logs
           path: compose-logs.txt

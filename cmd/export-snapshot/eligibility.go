@@ -29,9 +29,9 @@ import "strings"
 // Eligibility classes, emitted verbatim into the snapshot JSON. The
 // frontend maps these to the three badge labels in file 11.
 const (
-	ClassInCanada            = "in_canada"
+	ClassInCanada             = "in_canada"
 	ClassRemoteCanadaEligible = "remote_canada_eligible"
-	ClassRemoteNotStated     = "remote_canada_not_stated"
+	ClassRemoteNotStated      = "remote_canada_not_stated"
 )
 
 // usOnlyDisqualifiers is the B6a deterministic keyword list. Matching is
