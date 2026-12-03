@@ -162,7 +162,6 @@ jobs:
         env:
           INGEST_RUN_TIMEOUT_SECONDS: "1200"
           INGEST_SWEEP_RESERVE_SECONDS: "60"
-        env:
           INPUT_SHARD: ${{ inputs.shard }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
         run: |
