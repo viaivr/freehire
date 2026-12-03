@@ -1,0 +1,302 @@
+# Line 13 - northtechjobs.ca ingestion cycle (build item B8)
+#
+# One scheduled workflow replaces cron and the scheduler: restore state
+# (B1), migrate, seed on cold runs only, ingest the Gate 0 provider
+# families in bounded steps, export the snapshot (B2), health-check it
+# (B9 inline guards), save state, and commit a heartbeat manifest
+# (Gemini gate fix 5: a repo with no commits for 60 days gets its
+# schedules auto-disabled by GitHub - the heartbeat commit is what
+# keeps this cycle alive, and the cycle report travels with it).
+#
+# Placement: this file lands at .github/workflows/line13-cycle.yml in
+# the fork repo (viaivr/freehire). The exporter lands at
+# cmd/export-snapshot/, the state scripts at scripts/line13/.
+# See build/slice1/RUNBOOK.md for the full landing procedure.
+#
+# Batching design (code strip B8): providers are NOT run as parallel
+# matrix jobs - parallel writers would each restore the same state
+# snapshot and race to save it back. Instead: sequential provider steps
+# inside one job, each with its own time budget, and the heavy tenant
+# providers (workday, oracle, ukg, ukgready, dayforce) are sharded
+# across the two daily cycles with cmd/ingest's own --shard=i/n
+# (cycle A crawls shard 0/2, cycle B shard 1/2; board ordering is
+# oldest-run-first, so a truncated run rotates coverage instead of
+# starving the same tail). workflow_dispatch can force a shard or a
+# single provider group for repairs.
+#
+# State discipline: dump-state runs under if: always() after the
+# exporter, so even a degraded cycle saves the state it proved. The
+# snapshot and the cycle report upload as artifacts on every run.
+
+name: line13-cycle
+
+on:
+  schedule:
+    # Twice daily to start (code strip B8: start at 2, file 02 allows
+    # 2-4). Minutes off the hour: top-of-hour crons queue worst.
+    - cron: "17 6 * * *"
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+    inputs:
+      provider_group:
+        description: "all, light, heavy, or one provider name"
+        required: false
+        default: "all"
+      shard:
+        description: "Force heavy-provider shard, e.g. 0/2 (empty = by schedule)"
+        required: false
+        default: ""
+      force_seed:
+        description: "Re-run board seeding even with restored state"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write # heartbeat manifest commit only
+
+concurrency:
+  group: line13-cycle
+  cancel-in-progress: false
+
+env:
+  DATABASE_URL: postgres://hire:hire@localhost:5432/hire?sslmode=disable
+  # The 11 Gate 0 provider families as cmd/ingest provider names
+  # (code strip 2.3: ashbygraphql folds into ashby; ukgready is its
+  # own provider). whatjobs / whatjobs-ca is NEVER in this list
+  # (excluded by pack file 09, Fix 2).
+  LINE13_LIGHT_PROVIDERS: "greenhouse lever ashby smartrecruiters bamboohr icims"
+  LINE13_HEAVY_PROVIDERS: "workday oracle ukg ukgready dayforce"
+
+jobs:
+  cycle:
+    runs-on: ubuntu-latest
+    # Well under the 6h platform cap (code strip 6.3): the cap is a
+    # wall to stay away from, not a budget to spend.
+    timeout-minutes: 240
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Start ONLY the db service
+        run: |
+          docker compose up -d db
+          for i in $(seq 1 30); do
+            if docker compose exec -T db pg_isready -U hire -d hire; then exit 0; fi
+            sleep 3
+          done
+          echo "db did not become ready"; docker compose ps; exit 1
+
+      - name: Restore state (B1)
+        id: restore
+        env:
+          R2_BUCKET: ${{ secrets.LINE13_R2_BUCKET }}
+          R2_ENDPOINT: ${{ secrets.LINE13_R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.LINE13_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LINE13_R2_SECRET_ACCESS_KEY }}
+        run: |
+          bash scripts/line13/restore-state.sh
+          cat state/restore-result.env >> "$GITHUB_ENV"
+
+      - name: Migrate
+        run: go run ./cmd/migrate
+
+      - name: Seed boards (cold runs, or forced)
+        if: env.STATE_RESTORED != 'true' || inputs.force_seed == true
+        env:
+          INVENTORY_BASE: https://raw.githubusercontent.com/kalil0321/ats-scrapers/main/ats-companies
+        run: |
+          mkdir -p seeds inventory
+          providers="$LINE13_LIGHT_PROVIDERS $LINE13_HEAVY_PROVIDERS"
+          for p in $providers; do
+            if curl -fsL "$INVENTORY_BASE/$p.csv" -o "inventory/$p.csv"; then
+              echo "inventory: $p downloaded"
+            else
+              echo "::warning::inventory CSV missing for provider $p - it will crawl only boards already in state (none on a cold run)"
+            fi
+          done
+          for csv in inventory/*.csv; do
+            [ -e "$csv" ] || continue
+            go run ./cmd/seed-from-inventory -in "$csv" -out seeds
+          done
+          # Hard assertion: the excluded aggregator never enters the catalog.
+          if ls seeds/ | grep -qi whatjobs; then
+            echo "::error::whatjobs seed file present - refusing to seed (pack file 09, Fix 2)"
+            exit 1
+          fi
+          for seed in seeds/*.json; do
+            [ -e "$seed" ] || continue
+            provider=$(basename "$seed" .json)
+            go run ./cmd/harvest-boards --apply "$provider" "$seed" || \
+              echo "::warning::harvest-boards failed for $provider - continuing"
+          done
+
+      - name: Ingest - light providers (every cycle)
+        if: inputs.provider_group == 'all' || inputs.provider_group == 'light'
+        env:
+          INGEST_RUN_TIMEOUT_SECONDS: "1200"
+          INGEST_SWEEP_RESERVE_SECONDS: "60"
+        run: |
+          : > provider-results.txt
+          for p in $LINE13_LIGHT_PROVIDERS; do
+            echo "=== ingest $p ==="
+            if timeout 1500 go run ./cmd/ingest "$p"; then
+              echo "$p ok" >> provider-results.txt
+            else
+              echo "$p FAILED" >> provider-results.txt
+              echo "::warning::ingest failed or timed out for $p - cycle continues degraded"
+            fi
+          done
+
+      - name: Ingest - heavy providers (sharded across cycles)
+        if: inputs.provider_group == 'all' || inputs.provider_group == 'heavy'
+        env:
+          INGEST_RUN_TIMEOUT_SECONDS: "1200"
+          INGEST_SWEEP_RESERVE_SECONDS: "60"
+        run: |
+          # Shard selection: explicit input wins; otherwise the
+          # morning cycle takes shard 0/2, the evening cycle 1/2.
+          shard="${{ inputs.shard }}"
+          if [ -z "$shard" ]; then
+            if [ "${{ github.event.schedule }}" = "17 18 * * *" ]; then shard="1/2"; else shard="0/2"; fi
+          fi
+          echo "heavy shard: $shard" | tee -a provider-results.txt
+          for p in $LINE13_HEAVY_PROVIDERS; do
+            echo "=== ingest $p --shard=$shard ==="
+            if timeout 1500 go run ./cmd/ingest "$p" --shard="$shard"; then
+              echo "$p ok" >> provider-results.txt
+            else
+              echo "$p FAILED" >> provider-results.txt
+              echo "::warning::ingest failed or timed out for $p - cycle continues degraded"
+            fi
+          done
+
+      - name: Ingest - single provider (repair runs)
+        if: inputs.provider_group != 'all' && inputs.provider_group != 'light' && inputs.provider_group != 'heavy' && inputs.provider_group != ''
+        env:
+          INGEST_RUN_TIMEOUT_SECONDS: "1200"
+          INGEST_SWEEP_RESERVE_SECONDS: "60"
+        run: |
+          case " $LINE13_LIGHT_PROVIDERS $LINE13_HEAVY_PROVIDERS " in
+            *" ${{ inputs.provider_group }} "*) ;;
+            *) echo "::error::provider_group '${{ inputs.provider_group }}' is not a Gate 0 family"; exit 1 ;;
+          esac
+          timeout 1500 go run ./cmd/ingest "${{ inputs.provider_group }}"
+
+      - name: Close chronic boards (dry-run at launch)
+        # Upstream's own discipline: dry-run until a human has read a
+        # full closure window's report. --apply is a RUNBOOK decision,
+        # not a default. Needs only DATABASE_URL.
+        run: go run ./cmd/close-chronic-boards || echo "::warning::close-chronic-boards dry-run failed"
+
+      - name: Fetch previous manifest for the expired diff (B7)
+        env:
+          R2_BUCKET: ${{ secrets.LINE13_R2_BUCKET }}
+          R2_ENDPOINT: ${{ secrets.LINE13_R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.LINE13_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LINE13_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_PAGER: ""
+        run: |
+          # The R2 upload step at the end of every cycle leaves
+          # latest-manifest.json behind; this cycle diffs against it.
+          # A missing object is a first-cycle condition, not an error.
+          aws s3 --endpoint-url "$R2_ENDPOINT" cp \
+            "s3://$R2_BUCKET/line13/snapshots/latest-manifest.json" previous-manifest.json \
+            || echo "no previous manifest - first cycle, expired diff will be empty"
+
+      - name: Export snapshot (B2)
+        id: export
+        run: |
+          prev=""
+          if [ -f previous-manifest.json ]; then prev="--prev-manifest previous-manifest.json"; fi
+          go run ./cmd/export-snapshot -out snapshot $prev
+          cat snapshot/manifest.json
+
+      - name: Health gate (B9, inline guards)
+        run: |
+          python3 - <<'PYEOF'
+          import json, sys
+          m = json.load(open("snapshot/manifest.json"))
+          problems = []
+          if m["file_count_alarm"]:
+              problems.append(f"published file count {m['published_file_count']} crossed the 15,000 alarm line (Pages cap 20,000)")
+          if m["published_postings"] == 0:
+              problems.append("zero published postings - refusing to call this a snapshot")
+          cats15 = sum(1 for v in m["per_category"].values() if v >= 15)
+          if cats15 < 20:
+              problems.append(f"only {cats15} categories at 15+ postings (Gate 0 bar: 20+)")
+          for line in open("provider-results.txt"):
+              if "FAILED" in line:
+                  print(f"::warning::provider degraded: {line.strip()}")
+          if problems:
+              for p in problems:
+                  print(f"::error::{p}")
+              sys.exit(1)
+          print(f"health gate: PASS - {m['published_postings']} postings, {m['published_file_count']} files, {cats15} categories at 15+")
+          PYEOF
+
+      - name: Save state (B1) - always
+        if: always()
+        env:
+          R2_BUCKET: ${{ secrets.LINE13_R2_BUCKET }}
+          R2_ENDPOINT: ${{ secrets.LINE13_R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.LINE13_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LINE13_R2_SECRET_ACCESS_KEY }}
+        run: bash scripts/line13/dump-state.sh
+
+      - name: Upload snapshot to R2 - always
+        if: always()
+        env:
+          R2_BUCKET: ${{ secrets.LINE13_R2_BUCKET }}
+          R2_ENDPOINT: ${{ secrets.LINE13_R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.LINE13_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LINE13_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_PAGER: ""
+        run: |
+          tar -czf snapshot.tar.gz snapshot
+          aws s3 --endpoint-url "$R2_ENDPOINT" cp snapshot.tar.gz \
+            "s3://$R2_BUCKET/line13/snapshots/$(date -u +%Y-%m-%dT%H%M%SZ).tar.gz"
+          aws s3 --endpoint-url "$R2_ENDPOINT" cp snapshot/manifest.json \
+            "s3://$R2_BUCKET/line13/snapshots/latest-manifest.json"
+
+      - name: Upload cycle artifacts - always
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: line13-cycle-${{ github.run_id }}
+          path: |
+            snapshot/manifest.json
+            snapshot/facets.json
+            snapshot/stats.json
+            snapshot/expired.json
+            provider-results.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Heartbeat manifest commit (Gemini fix 5)
+        if: success()
+        run: |
+          mkdir -p line13-heartbeat
+          cp snapshot/manifest.json "line13-heartbeat/manifest-$(date -u +%Y-%m-%d).json"
+          cp provider-results.txt line13-heartbeat/provider-results-latest.txt
+          git config user.name "line13-cycle"
+          git config user.email "actions@github.com"
+          git add line13-heartbeat/
+          if git diff --cached --quiet; then
+            echo "heartbeat: nothing new to commit"
+          else
+            git commit -m "line13 heartbeat $(date -u +%Y-%m-%dT%H:%MZ) run ${{ github.run_id }}"
+            git push
+          fi
+
+      - name: Teardown
+        if: always()
+        run: docker compose down -v
