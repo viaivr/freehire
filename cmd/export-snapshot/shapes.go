@@ -18,15 +18,15 @@ import (
 // Manifest is manifest.json - the snapshot's identity and the B9
 // health gate's primary input.
 type Manifest struct {
-	SnapshotID    string `json:"snapshot_id"`
-	GeneratedAt   string `json:"generated_at"`
-	Exporter      string `json:"exporter_version"`
-	SourceRunID   string `json:"source_run_id,omitempty"` // set by the workflow via a later stamp step; empty for local runs
+	SnapshotID  string `json:"snapshot_id"`
+	GeneratedAt string `json:"generated_at"`
+	Exporter    string `json:"exporter_version"`
+	SourceRunID string `json:"source_run_id,omitempty"` // set by the workflow via a later stamp step; empty for local runs
 
-	SliceRowsTotal    int `json:"slice_rows_total"`    // slice query rows before validation
-	PublishedPostings int `json:"published_postings"`  // detail files emitted
-	PublishedFileCount int `json:"published_file_count"` // every file in the tree, manifest included
-	FileCountAlarm    bool `json:"file_count_alarm"`    // true above 15,000 (Pages cap is 20,000)
+	SliceRowsTotal     int  `json:"slice_rows_total"`     // slice query rows before validation
+	PublishedPostings  int  `json:"published_postings"`   // detail files emitted
+	PublishedFileCount int  `json:"published_file_count"` // every file in the tree, manifest included
+	FileCountAlarm     bool `json:"file_count_alarm"`     // true above 15,000 (Pages cap is 20,000)
 
 	PerCategory map[string]int `json:"per_category"`
 	PerCity     map[string]int `json:"per_city"`     // validated Canadian cities only
@@ -43,7 +43,7 @@ type Manifest struct {
 	DemotedByB6A      map[string]int `json:"demoted_by_phrase"`
 	ScreenHitsLocated int            `json:"b6a_screen_hits_located_not_demoted"`
 
-	CityHubRejects   int `json:"city_hub_rejects"` // published postings that anchor no city hub
+	CityHubRejects    int `json:"city_hub_rejects"`     // published postings that anchor no city hub
 	ClosedRowsInState int `json:"closed_rows_in_state"` // B7 purge-watch number
 
 	PublishedSlugs []string `json:"published_slugs"` // diff input for the next cycle's expired.json
@@ -61,40 +61,40 @@ type CanadaValidation struct {
 // JobFile is jobs/<public_slug>.json - everything a detail page and
 // its JobPosting schema need.
 type JobFile struct {
-	PublicSlug    string   `json:"public_slug"`
-	Title         string   `json:"title"`
-	Company       string   `json:"company"`
-	CompanySlug   string   `json:"company_slug"`
-	URL           string   `json:"url"` // original employer posting; the apply target
-	Source        string   `json:"source"`
-	Location      string   `json:"location"`
-	Cities        []string `json:"cities"`
-	Countries     []string `json:"countries"`
-	Regions       []string `json:"regions"`
-	WorkMode      string   `json:"work_mode"`
-	Remote        bool     `json:"remote"`
-	Description   string   `json:"description"`
-	PostedAt      string   `json:"posted_at,omitempty"`
-	LastSeenAt    string   `json:"last_seen_at,omitempty"`
-	Deadline      string   `json:"application_deadline,omitempty"`
-	EmploymentType string  `json:"employment_type"`
-	Seniority     string   `json:"seniority"`
-	ExperienceMin *int32   `json:"experience_years_min,omitempty"`
-	Education     string   `json:"education_level"`
-	EnglishLevel  string   `json:"english_level"`
-	Skills        []string `json:"skills"`
-	Category      string   `json:"category"`
-	Collections   []string `json:"collections"`
-	SalaryMin     *int32   `json:"salary_min,omitempty"` // employer-stated or manual override only; never estimated
-	SalaryMax     *int32   `json:"salary_max,omitempty"`
-	SalaryCurrency string  `json:"salary_currency,omitempty"`
-	SalaryPeriod  string   `json:"salary_period,omitempty"`
-	Requirements  []string `json:"requirements"`
-	Perks         []string `json:"perks"`
-	Clearance     []string `json:"clearance_levels"`
-	Equity        string   `json:"equity,omitempty"`
-	RealityClass  string   `json:"reality_class"`
-	Canada        CanadaValidation `json:"canada"`
+	PublicSlug     string           `json:"public_slug"`
+	Title          string           `json:"title"`
+	Company        string           `json:"company"`
+	CompanySlug    string           `json:"company_slug"`
+	URL            string           `json:"url"` // original employer posting; the apply target
+	Source         string           `json:"source"`
+	Location       string           `json:"location"`
+	Cities         []string         `json:"cities"`
+	Countries      []string         `json:"countries"`
+	Regions        []string         `json:"regions"`
+	WorkMode       string           `json:"work_mode"`
+	Remote         bool             `json:"remote"`
+	Description    string           `json:"description"`
+	PostedAt       string           `json:"posted_at,omitempty"`
+	LastSeenAt     string           `json:"last_seen_at,omitempty"`
+	Deadline       string           `json:"application_deadline,omitempty"`
+	EmploymentType string           `json:"employment_type"`
+	Seniority      string           `json:"seniority"`
+	ExperienceMin  *int32           `json:"experience_years_min,omitempty"`
+	Education      string           `json:"education_level"`
+	EnglishLevel   string           `json:"english_level"`
+	Skills         []string         `json:"skills"`
+	Category       string           `json:"category"`
+	Collections    []string         `json:"collections"`
+	SalaryMin      *int32           `json:"salary_min,omitempty"` // employer-stated or manual override only; never estimated
+	SalaryMax      *int32           `json:"salary_max,omitempty"`
+	SalaryCurrency string           `json:"salary_currency,omitempty"`
+	SalaryPeriod   string           `json:"salary_period,omitempty"`
+	Requirements   []string         `json:"requirements"`
+	Perks          []string         `json:"perks"`
+	Clearance      []string         `json:"clearance_levels"`
+	Equity         string           `json:"equity,omitempty"`
+	RealityClass   string           `json:"reality_class"`
+	Canada         CanadaValidation `json:"canada"`
 }
 
 // Card is the compact posting shape used by hubs, companies and
@@ -143,7 +143,7 @@ func (e *exporter) buildJobFiles() error {
 			Location: j.Location, Cities: j.Cities, Countries: j.Countries,
 			Regions: j.Regions, WorkMode: j.WorkMode, Remote: j.Remote,
 			Description: j.Description, PostedAt: isoTime(j.PostedAt),
-			LastSeenAt: isoTime(j.LastSeenAt),
+			LastSeenAt:     isoTime(j.LastSeenAt),
 			EmploymentType: j.EmploymentType, Seniority: j.Seniority,
 			Education: j.EducationLevel, EnglishLevel: j.EnglishLevel,
 			Skills: j.Skills, Category: j.Category, Collections: j.Collections,
@@ -178,18 +178,18 @@ func (e *exporter) buildJobFiles() error {
 // --- hubs -------------------------------------------------------------
 
 type HubFile struct {
-	Kind          string   `json:"kind"` // role | city | role-city
-	Category      string   `json:"category,omitempty"`
-	City          string   `json:"city,omitempty"`
-	Province      string   `json:"province,omitempty"`
-	Count         int      `json:"count"`
-	NewThisWeek   int      `json:"new_this_week"`
-	TopEmployers  []string `json:"top_employers"`
-	SalaryMin     *int32   `json:"salary_min,omitempty"` // across postings carrying employer-stated salary
-	SalaryMax     *int32   `json:"salary_max,omitempty"`
-	SalaryCurrency string  `json:"salary_currency,omitempty"`
-	GeneratedAt   string   `json:"generated_at"`
-	Cards         []Card   `json:"cards"`
+	Kind           string   `json:"kind"` // role | city | role-city
+	Category       string   `json:"category,omitempty"`
+	City           string   `json:"city,omitempty"`
+	Province       string   `json:"province,omitempty"`
+	Count          int      `json:"count"`
+	NewThisWeek    int      `json:"new_this_week"`
+	TopEmployers   []string `json:"top_employers"`
+	SalaryMin      *int32   `json:"salary_min,omitempty"` // across postings carrying employer-stated salary
+	SalaryMax      *int32   `json:"salary_max,omitempty"`
+	SalaryCurrency string   `json:"salary_currency,omitempty"`
+	GeneratedAt    string   `json:"generated_at"`
+	Cards          []Card   `json:"cards"`
 }
 
 func hubFor(kind, category, city, province string, jobs []*publishedJob, now time.Time) HubFile {
@@ -301,9 +301,9 @@ func (e *exporter) buildHubs() error {
 // --- companies --------------------------------------------------------
 
 type CompanyFile struct {
-	Company     string `json:"company"`
-	CompanySlug string `json:"company_slug"`
-	Count       int    `json:"count"`
+	Company     string   `json:"company"`
+	CompanySlug string   `json:"company_slug"`
+	Count       int      `json:"count"`
 	Categories  []string `json:"categories"`
 	Cities      []string `json:"cities"`
 	Cards       []Card   `json:"cards"`
@@ -382,32 +382,32 @@ func (e *exporter) buildFacetsAndStats() {
 	}
 	_ = e.putJSON("facets.json", facets)
 	_ = e.putJSON("stats.json", map[string]any{
-		"generated_at":          e.now.Format(time.RFC3339),
-		"open_slice_postings":   len(e.published),
-		"new_this_week":         newThisWeek,
-		"salary_present_count":  salaryPresent,
-		"per_category":          e.manifest.PerCategory,
-		"per_city":              e.manifest.PerCity,
-		"per_provider":          e.manifest.PerProvider,
-		"closed_rows_in_state":  e.manifest.ClosedRowsInState,
+		"generated_at":         e.now.Format(time.RFC3339),
+		"open_slice_postings":  len(e.published),
+		"new_this_week":        newThisWeek,
+		"salary_present_count": salaryPresent,
+		"per_category":         e.manifest.PerCategory,
+		"per_city":             e.manifest.PerCity,
+		"per_provider":         e.manifest.PerProvider,
+		"closed_rows_in_state": e.manifest.ClosedRowsInState,
 	})
 }
 
 // --- client search index (B4) -------------------------------------------
 
 type SearchDoc struct {
-	Slug     string   `json:"slug"`
-	Title    string   `json:"title"`
-	Company  string   `json:"company"`
-	Category string   `json:"category"`
-	Class    string   `json:"class"`
-	Cities   []string `json:"cities"`
-	Skills   []string `json:"skills"`
-	WorkMode string   `json:"work_mode"`
-	Seniority string  `json:"seniority"`
-	EmploymentType string `json:"employment_type"`
-	PostedAt string   `json:"posted_at,omitempty"`
-	Tokens   string   `json:"tokens"` // title + company + skills, lowercased
+	Slug           string   `json:"slug"`
+	Title          string   `json:"title"`
+	Company        string   `json:"company"`
+	Category       string   `json:"category"`
+	Class          string   `json:"class"`
+	Cities         []string `json:"cities"`
+	Skills         []string `json:"skills"`
+	WorkMode       string   `json:"work_mode"`
+	Seniority      string   `json:"seniority"`
+	EmploymentType string   `json:"employment_type"`
+	PostedAt       string   `json:"posted_at,omitempty"`
+	Tokens         string   `json:"tokens"` // title + company + skills, lowercased
 }
 
 func (e *exporter) buildSearchIndex() error {

@@ -52,9 +52,6 @@ on:
         required: false
         default: false
 
-permissions:
-  contents: write # heartbeat manifest commit only
-
 concurrency:
   group: line13-cycle
   cancel-in-progress: false
@@ -71,15 +68,21 @@ env:
 jobs:
   cycle:
     runs-on: ubuntu-latest
+    # Narrowed to this job (zizmor excessive-permissions): only the
+    # heartbeat step pushes, and it needs contents: write.
+    permissions:
+      contents: write
     # Well under the 6h platform cap (code strip 6.3): the cap is a
     # wall to stay away from, not a budget to spend.
     timeout-minutes: 240
     steps:
+      # zizmor: ignore[artipacked] — the heartbeat step pushes with
+      # the persisted token, so persist-credentials stays on by design.
       - name: Checkout fork
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
           cache: true
@@ -159,12 +162,15 @@ jobs:
         env:
           INGEST_RUN_TIMEOUT_SECONDS: "1200"
           INGEST_SWEEP_RESERVE_SECONDS: "60"
+        env:
+          INPUT_SHARD: ${{ inputs.shard }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
         run: |
           # Shard selection: explicit input wins; otherwise the
           # morning cycle takes shard 0/2, the evening cycle 1/2.
-          shard="${{ inputs.shard }}"
+          shard="$INPUT_SHARD"
           if [ -z "$shard" ]; then
-            if [ "${{ github.event.schedule }}" = "17 18 * * *" ]; then shard="1/2"; else shard="0/2"; fi
+            if [ "$EVENT_SCHEDULE" = "17 18 * * *" ]; then shard="1/2"; else shard="0/2"; fi
           fi
           echo "heavy shard: $shard" | tee -a provider-results.txt
           for p in $LINE13_HEAVY_PROVIDERS; do
@@ -182,12 +188,13 @@ jobs:
         env:
           INGEST_RUN_TIMEOUT_SECONDS: "1200"
           INGEST_SWEEP_RESERVE_SECONDS: "60"
+          PROVIDER_GROUP: ${{ inputs.provider_group }}
         run: |
           case " $LINE13_LIGHT_PROVIDERS $LINE13_HEAVY_PROVIDERS " in
-            *" ${{ inputs.provider_group }} "*) ;;
-            *) echo "::error::provider_group '${{ inputs.provider_group }}' is not a Gate 0 family"; exit 1 ;;
+            *" $PROVIDER_GROUP "*) ;;
+            *) echo "::error::provider_group '$PROVIDER_GROUP' is not a Gate 0 family"; exit 1 ;;
           esac
-          timeout 1500 go run ./cmd/ingest "${{ inputs.provider_group }}"
+          timeout 1500 go run ./cmd/ingest "$PROVIDER_GROUP"
 
       - name: Close chronic boards (dry-run at launch)
         # Upstream's own discipline: dry-run until a human has read a
@@ -269,7 +276,7 @@ jobs:
 
       - name: Upload cycle artifacts - always
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: line13-cycle-${{ github.run_id }}
           path: |
@@ -293,7 +300,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "heartbeat: nothing new to commit"
           else
-            git commit -m "line13 heartbeat $(date -u +%Y-%m-%dT%H:%MZ) run ${{ github.run_id }}"
+            git commit -m "line13 heartbeat $(date -u +%Y-%m-%dT%H:%MZ) run $GITHUB_RUN_ID"
             git push
           fi
 

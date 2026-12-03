@@ -256,14 +256,14 @@ GROUP BY role_fingerprint`
 // build validates, classifies and shapes every output file in memory.
 func (e *exporter) build(ctx context.Context, pool *pgxpool.Pool, prevManifestPath string) error {
 	m := &Manifest{
-		SnapshotID:    e.snapshotID,
-		GeneratedAt:   e.now.Format(time.RFC3339),
-		Exporter:      exporterVersion,
-		PerCategory:   map[string]int{},
-		PerCity:       map[string]int{},
-		PerProvider:   map[string]int{},
-		PerClass:      map[string]int{},
-		DemotedByB6A:  map[string]int{},
+		SnapshotID:   e.snapshotID,
+		GeneratedAt:  e.now.Format(time.RFC3339),
+		Exporter:     exporterVersion,
+		PerCategory:  map[string]int{},
+		PerCity:      map[string]int{},
+		PerProvider:  map[string]int{},
+		PerClass:     map[string]int{},
+		DemotedByB6A: map[string]int{},
 	}
 	e.manifest = m
 
