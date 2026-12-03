@@ -78,8 +78,8 @@ jobs:
     # wall to stay away from, not a budget to spend.
     timeout-minutes: 240
     steps:
-      - name: Checkout fork
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4; zizmor: ignore[artipacked] - heartbeat git push needs the persisted token
+      - name: Checkout fork # zizmor: ignore[artipacked] - heartbeat git push needs the persisted token
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
