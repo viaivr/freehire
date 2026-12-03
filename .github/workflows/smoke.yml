@@ -12,6 +12,11 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Explicit minimal scopes (zizmor excessive-permissions): read the
+    # checkout, write the cycle artifacts; nothing else.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - name: Checkout (PINNED commit - the audited state, not fork HEAD)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

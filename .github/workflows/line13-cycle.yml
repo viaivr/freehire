@@ -68,18 +68,18 @@ env:
 jobs:
   cycle:
     runs-on: ubuntu-latest
-    # Narrowed to this job (zizmor excessive-permissions): only the
-    # heartbeat step pushes, and it needs contents: write.
+    # Narrowed to this job (zizmor excessive-permissions): the
+    # heartbeat step pushes (contents: write) and the cycle uploads
+    # artifacts (actions: write); every other scope stays none.
     permissions:
       contents: write
+      actions: write
     # Well under the 6h platform cap (code strip 6.3): the cap is a
     # wall to stay away from, not a budget to spend.
     timeout-minutes: 240
     steps:
-      # zizmor: ignore[artipacked] — the heartbeat step pushes with
-      # the persisted token, so persist-credentials stays on by design.
       - name: Checkout fork
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4; zizmor: ignore[artipacked] - heartbeat git push needs the persisted token
 
       - name: Setup Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
