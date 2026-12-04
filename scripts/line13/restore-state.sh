@@ -59,9 +59,43 @@ s3 cp "s3://$R2_BUCKET/$KEY.sha256" "$WORKDIR/hire-state.dump.sha256"
 
 ( cd "$WORKDIR" && sha256sum -c hire-state.dump.sha256 )
 
-docker compose exec -T db pg_restore -U hire -d hire --no-owner --exit-on-error \
+# Wait for the REAL server, not the entrypoint's temporary init server:
+# pg_isready alone passes against the temp server, which the entrypoint
+# then stops to run the initdb scripts (our migrations) and restart -
+# a pg_restore fired in that gap dies on a missing socket (cycle run 4,
+# 2026-12-04). A real query, required to succeed twice 5s apart, only
+# passes once the final server is up and stable.
+wait_for_db() {
+  local ok=0
+  for _ in $(seq 1 60); do
+    if docker compose exec -T db psql -U hire -d hire -tAc "SELECT 1" >/dev/null 2>&1; then
+      ok=$((ok + 1))
+      [ "$ok" -ge 2 ] && return 0
+    else
+      ok=0
+    fi
+    sleep 5
+  done
+  echo "restore-state: database never became query-ready" >&2
+  return 1
+}
+
+wait_for_db
+
+# Retry the restore itself on a connection failure - belt and braces
+# against any residual restart window.
+attempt=0
+until docker compose exec -T db pg_restore -U hire -d hire --no-owner --exit-on-error \
   --clean --if-exists \
-  < "$WORKDIR/hire-state.dump"
+  < "$WORKDIR/hire-state.dump"; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 3 ]; then
+    echo "restore-state: pg_restore failed after $attempt attempts" >&2
+    exit 1
+  fi
+  echo "restore-state: pg_restore attempt $attempt failed - waiting for db and retrying"
+  wait_for_db
+done
 
 jobs=$(docker compose exec -T db psql -U hire -d hire -tAc "SELECT count(*) FROM jobs" || echo "?")
 boards=$(docker compose exec -T db psql -U hire -d hire -tAc "SELECT count(*) FROM boards" || echo "?")
