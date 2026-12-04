@@ -90,9 +90,19 @@ jobs:
       - name: Start ONLY the db service
         run: |
           docker compose up -d db
-          for _ in $(seq 1 30); do
-            if docker compose exec -T db pg_isready -U hire -d hire; then exit 0; fi
-            sleep 3
+          # pg_isready alone is not proof: it passes against the
+          # entrypoint's temporary init server, which is then stopped
+          # for the initdb scripts and restarted (cycle run 4 race).
+          # Require a real query to succeed twice, 5s apart.
+          ok=0
+          for _ in $(seq 1 60); do
+            if docker compose exec -T db psql -U hire -d hire -tAc "SELECT 1" >/dev/null 2>&1; then
+              ok=$((ok + 1))
+              if [ "$ok" -ge 2 ]; then echo "db query-ready"; exit 0; fi
+            else
+              ok=0
+            fi
+            sleep 5
           done
           echo "db did not become ready"; docker compose ps; exit 1
 
