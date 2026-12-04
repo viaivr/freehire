@@ -19,7 +19,8 @@
 # inside one job, each with its own time budget, and the heavy tenant
 # providers (workday, oracle, ukg, ukgready, dayforce) are sharded
 # across the two daily cycles with cmd/ingest's own --shard=i/n
-# (cycle A crawls shard 0/2, cycle B shard 1/2; board ordering is
+# (cycle A crawls shard 1/2, cycle B shard 2/2 - cmd/ingest shards
+# are 1-based, proven by run 5's config error; board ordering is
 # oldest-run-first, so a truncated run rotates coverage instead of
 # starving the same tail). workflow_dispatch can force a shard or a
 # single provider group for repairs.
@@ -43,7 +44,7 @@ on:
         required: false
         default: "all"
       shard:
-        description: "Force heavy-provider shard, e.g. 0/2 (empty = by schedule)"
+        description: "Force heavy-provider shard, e.g. 1/2 (empty = by schedule; cmd/ingest shards are 1-based)"
         required: false
         default: ""
       force_seed:
@@ -121,7 +122,7 @@ jobs:
         run: go run ./cmd/migrate
 
       - name: Seed boards (cold runs, or forced)
-        if: env.STATE_RESTORED != 'true' || inputs.force_seed == true
+        if: env.STATE_RESTORED != 'true' || env.STATE_BOARDS == '0' || inputs.force_seed == true
         env:
           INVENTORY_BASE: https://raw.githubusercontent.com/kalil0321/ats-scrapers/main/ats-companies
         run: |
@@ -177,10 +178,10 @@ jobs:
           EVENT_SCHEDULE: ${{ github.event.schedule }}
         run: |
           # Shard selection: explicit input wins; otherwise the
-          # morning cycle takes shard 0/2, the evening cycle 1/2.
+          # morning cycle takes shard 1/2, the evening cycle 2/2.
           shard="$INPUT_SHARD"
           if [ -z "$shard" ]; then
-            if [ "$EVENT_SCHEDULE" = "17 18 * * *" ]; then shard="1/2"; else shard="0/2"; fi
+            if [ "$EVENT_SCHEDULE" = "17 18 * * *" ]; then shard="2/2"; else shard="1/2"; fi
           fi
           echo "heavy shard: $shard" | tee -a provider-results.txt
           for p in $LINE13_HEAVY_PROVIDERS; do
