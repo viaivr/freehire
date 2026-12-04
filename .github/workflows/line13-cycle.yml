@@ -145,11 +145,28 @@ jobs:
             echo "::error::whatjobs seed file present - refusing to seed (pack file 09, Fix 2)"
             exit 1
           fi
+          # Harvest in earning order, whales last, each provider on a
+          # hard clock: harvest probes every candidate board live and
+          # some providers cap their own probe rate (bamboohr carries
+          # ~14k boards) - run 6's seed step passed the one-hour mark
+          # with the job cap at 240 minutes. A provider that times out
+          # writes nothing and is retried on the next cold or forced
+          # seed; it can no longer starve the whole cycle.
+          for provider in greenhouse lever ashby smartrecruiters dayforce workday oracle ukg ukgready bamboohr; do
+            seed="seeds/$provider.json"
+            [ -e "$seed" ] || continue
+            timeout 900 go run ./cmd/harvest-boards --apply "$provider" "$seed" || \
+              echo "::warning::harvest-boards failed or timed out for $provider - continuing"
+          done
+          # Any seed file outside the ordered list still gets its turn.
           for seed in seeds/*.json; do
             [ -e "$seed" ] || continue
             provider=$(basename "$seed" .json)
-            go run ./cmd/harvest-boards --apply "$provider" "$seed" || \
-              echo "::warning::harvest-boards failed for $provider - continuing"
+            case " greenhouse lever ashby smartrecruiters dayforce workday oracle ukg ukgready bamboohr " in
+              *" $provider "*) continue ;;
+            esac
+            timeout 900 go run ./cmd/harvest-boards --apply "$provider" "$seed" || \
+              echo "::warning::harvest-boards failed or timed out for $provider - continuing"
           done
 
       - name: Ingest - light providers (every cycle)
