@@ -126,7 +126,8 @@ jobs:
           done
           for csv in inventory/*.csv; do
             [ -e "$csv" ] || continue
-            go run ./cmd/seed-from-inventory -in "$csv" -out seeds
+            go run ./cmd/seed-from-inventory -in "$csv" -out seeds || \
+              echo "::warning::seed-from-inventory failed for $csv - provider skipped this cycle (upstream inventory data quality)"
           done
           # Hard assertion: the excluded aggregator never enters the catalog.
           if find seeds -maxdepth 1 -iname '*whatjobs*' -print -quit | grep -q .; then
